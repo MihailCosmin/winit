@@ -486,6 +486,18 @@ pub trait WindowAttributesExtWindows {
     fn with_taskbar_icon(self, taskbar_icon: Option<Icon>) -> Self;
 
     /// This sets `WS_EX_NOREDIRECTIONBITMAP`.
+    ///
+    /// The window then shows only what is presented through DirectComposition; OpenGL, GDI and
+    /// swapchains made from the window handle draw nothing.
+    ///
+    /// Together with [`WindowAttributes::with_transparent`], the DWM frame is extended over the
+    /// whole client area, so a backdrop set with [`with_system_backdrop`] shows through the
+    /// transparent parts of the content. Without decorations such a window has no system menu
+    /// (<kbd>Alt</kbd>+<kbd>Space</kbd>), because DWM would draw its caption buttons behind the
+    /// content.
+    ///
+    /// [`WindowAttributes::with_transparent`]: crate::window::WindowAttributes::with_transparent
+    /// [`with_system_backdrop`]: Self::with_system_backdrop
     fn with_no_redirection_bitmap(self, flag: bool) -> Self;
 
     /// Enables or disables drag and drop support (enabled by default). Will interfere with other

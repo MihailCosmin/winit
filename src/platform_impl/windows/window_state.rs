@@ -291,6 +291,14 @@ impl WindowFlags {
                 style_ex &= !WS_EX_WINDOWEDGE;
             }
         }
+        if self.contains(WindowFlags::NO_BACK_BUFFER | WindowFlags::TRANSPARENT)
+            && !self.contains(WindowFlags::MARKER_DECORATIONS)
+        {
+            // The DWM frame covers the client area of such a window (see
+            // `extend_frame_into_client_area`), and with this style DWM draws its caption buttons
+            // in it, behind the application's content.
+            style &= !WS_SYSMENU;
+        }
         if self.contains(WindowFlags::POPUP) {
             style |= WS_POPUP;
         }

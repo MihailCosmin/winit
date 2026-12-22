@@ -12,9 +12,10 @@ use windows_sys::Win32::Foundation::{
     HWND, LPARAM, OLE_E_WRONGCOMPOBJ, POINT, POINTS, RECT, RPC_E_CHANGED_MODE, S_OK, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{
-    DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
-    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_TEXT_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_BLURREGION,
-    DWM_BB_ENABLE, DWM_BLURBEHIND, DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE,
+    DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_TEXT_COLOR,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
+    DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, ClientToScreen, CreateRectRgn, DeleteObject, InvalidateRgn,
@@ -25,6 +26,7 @@ use windows_sys::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
 };
 use windows_sys::Win32::System::Ole::{OleInitialize, RegisterDragDrop};
+use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetActiveWindow, MapVirtualKeyW, ReleaseCapture, SendInput, ToUnicode, INPUT,
     INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
@@ -129,9 +131,14 @@ impl Window {
         let window_state = Arc::clone(&self.window_state);
         self.thread_executor.execute_in_thread(move || {
             let _ = &window;
-            WindowState::set_window_flags(window_state.lock().unwrap(), window, |f| {
+            let window_state = window_state.lock().unwrap();
+            let no_back_buffer = window_state.window_flags.contains(WindowFlags::NO_BACK_BUFFER);
+            WindowState::set_window_flags(window_state, window, |f| {
                 f.set(WindowFlags::TRANSPARENT, transparent)
             });
+            if no_back_buffer {
+                unsafe { extend_frame_into_client_area(window, transparent) };
+            }
         });
     }
 
@@ -1273,7 +1280,11 @@ impl InitData<'_> {
         let win = self.window.as_mut().expect("failed window creation");
 
         // making the window transparent
-        if self.attributes.transparent && !self.attributes.platform_specific.no_redirection_bitmap {
+        if self.attributes.transparent && self.attributes.platform_specific.no_redirection_bitmap {
+            // Nothing is drawn under the application's own composition visuals, so the DWM frame,
+            // and with it the system backdrop, can show through them.
+            unsafe { extend_frame_into_client_area(win.hwnd(), true) };
+        } else if self.attributes.transparent {
             // Empty region for the blur effect, so the window is fully transparent
             let region = unsafe { CreateRectRgn(0, 0, -1, -1) };
 
@@ -1344,6 +1355,23 @@ impl InitData<'_> {
         }
     }
 }
+
+/// Extends the DWM frame over the whole client area ("sheet of glass"), or ends that. DWM draws a
+/// system backdrop (`BackdropType`) only where the frame is.
+unsafe fn extend_frame_into_client_area(window: HWND, extend: bool) {
+    let margin = if extend { -1 } else { 0 };
+    let margins = MARGINS {
+        cxLeftWidth: margin,
+        cxRightWidth: margin,
+        cyTopHeight: margin,
+        cyBottomHeight: margin,
+    };
+    let hr = unsafe { DwmExtendFrameIntoClientArea(window, &margins) };
+    if hr < 0 {
+        warn!("Extending the frame into the client area failed. HRESULT Code: 0x{:X}", hr);
+    }
+}
+
 unsafe fn init(
     attributes: WindowAttributes,
     event_loop: &ActiveEventLoop,
